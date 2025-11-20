@@ -1,10 +1,15 @@
+import OTP from "../model/otp.model.js";
 import User from "../model/user.model.js";
+import { sendEmail } from "../utils/email.utils.js";
 import { comparePassword, getPasswordHash } from "../utils/hash.utils.js";
+import { getOTP } from "../utils/helper.utils.js";
 import {
   getAccessToken,
   getCookiesPayload,
   getRefreshToken,
+  getResetToken,
   verifyRefreshToken,
+  verifyResetToken,
 } from "../utils/token.utils.js";
 
 const userRegister = async (req, res) => {
@@ -387,6 +392,148 @@ const protectedRouteAdmin = (req, res) => {
   }
 };
 
+const sendForgotPassword = async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({
+        message: "Email is missing",
+        status: false,
+      });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(400).json({
+        message: "Invalid Email",
+        status: false,
+      });
+    }
+
+    const otp = getOTP();
+    if (!otp) {
+      return res.status(500).json({
+        message: "something went wrong",
+        status: false,
+      });
+    }
+    await OTP.create({
+      email,
+      otp,
+    });
+    const otpText = `
+Your OTP to reset password is ${otp}
+This OTP is valid for 5 minutes.
+
+If you did not request this, please ignore this email
+`;
+    const emailInfo = {
+      from: "no-replay@edhio.com",
+      to: "jebfriendly.brand@gmail.com",
+      subject: "OTP FOR FORGOT PASSWORD",
+      text: otpText,
+    };
+    await sendEmail(emailInfo);
+    res.status(201).json({
+      message: "OTP Send Successfully",
+      status: false,
+    });
+  } catch (e) {
+    console.log(e);
+    res.status(500).json({
+      message: "internal server error",
+      status: false,
+    });
+  }
+};
+const verifyForgotPassword = async (req, res) => {
+  try {
+    const { otp, email } = req.body;
+
+    if (!email || !otp) {
+      return res.status(400).json({
+        message: "Email or OTP is missing",
+        status: false,
+      });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(400).json({
+        message: "Invalid Email",
+        status: false,
+      });
+    }
+
+    const otpSchema = await OTP.findOne({ email, otp });
+    if (!otpSchema) {
+      return res.status(400).json({
+        message: "Invalid Email or OTP",
+        status: false,
+      });
+    }
+    const payload = {
+      userId: user._id,
+    };
+    const resetToken = getResetToken(payload);
+
+    await OTP.deleteMany({ email, otp, type: "forgot" });
+
+    res.status(200).json({
+      message: "OTP is Verified",
+      status: true,
+      resetToken,
+    });
+  } catch (e) {
+    res.status(500).json({
+      message: "internal server error",
+      status: false,
+    });
+  }
+};
+
+const resetPassword = async (req, res) => {
+  try {
+    const { newPassword, resetToken } = req.body;
+    if (!newPassword) {
+      return res.status(400).json({
+        message: "Password missing",
+        status: false,
+      });
+    }
+
+    const isValidToken = verifyResetToken(resetToken);
+    if (!isValidToken) {
+      return res.status(401).json({
+        message: "please send otp again",
+        status: false,
+      });
+    }
+    const userId = isValidToken?.userId;
+    const user = await User.findById(userId);
+
+    if (!user || !user.email) {
+      return res.status(400).json({
+        message: "please send otp again something went wrong",
+        status: false,
+      });
+    }
+
+    const passwordHash = await getPasswordHash(newPassword);
+
+    user.password = passwordHash;
+    await user.save();
+    return res.status(201).json({
+      message: "Password updated successfully",
+      status: true,
+    });
+  } catch (e) {
+    res.status(500).json({
+      message: "internal server error",
+      status: false,
+    });
+  }
+};
 export {
   userRegister,
   userLogin,
@@ -396,4 +543,7 @@ export {
   protectedRoute,
   logoutAllUser,
   protectedRouteAdmin,
+  sendForgotPassword,
+  verifyForgotPassword,
+  resetPassword,
 };

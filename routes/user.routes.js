@@ -6,8 +6,11 @@ import {
   protectedRouteAdmin,
   publicRoute,
   refreshToken,
+  resetPassword,
+  sendForgotPassword,
   userLogin,
   userRegister,
+  verifyForgotPassword,
 } from "../controller/user.controller.js";
 import { authenticate, authorized } from "../middleware/auth.js";
 const userRouter = express.Router();
@@ -26,5 +29,9 @@ userRouter.get(
   authorized,
   protectedRouteAdmin
 );
+
+userRouter.post("/forgot/send-otp", sendForgotPassword);
+userRouter.post("/forgot/verify-otp", verifyForgotPassword);
+userRouter.post("/forgot/reset-password", resetPassword);
 
 export default userRouter;
